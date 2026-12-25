@@ -1,20 +1,23 @@
 # ==============================================================================
 # OnePlus 12 (SM8650 / 6.1 GKI) -> HyperOS 4.1 Kernel Optimization Fragment
-# Strictly GKI 6.1 KMI-safe (verified against running OP12 6.1.141 /proc/config.gz)
+# Strictly GKI 6.1 KMI-safe + OPLUS bloat/security module debloating
 # ==============================================================================
 
 # 1. Xiaomi HyperOS 4 Millet (cmillet source-level port)
 #    Disabled by default on 6.1.141 when stock Xiaomi Pad 7 millet_*.ko modules
 #    are already loaded in vendor/odm (avoids Netlink proto 31 conflict).
-#    Set CONFIG_MILLET=y if removing prebuilt millet_*.ko or upgrading 6.1.x.
+#    Enable via workflow input enable_cmillet=true when replacing prebuilt .ko.
 # CONFIG_MILLET is not set
 
 # 2. Xiaomi Performance BoostFramework & mimd (global_reclaim, memcg, kswapd/kcompactd)
 CONFIG_PERF_HELPER=y
 
-# 3. Memory & Reclamation (KMI-safe)
-#    NOTE: Do NOT enable CONFIG_DAMON_VADDR/PADDR on GKI 6.1 — they implicitly
-#    select CONFIG_PAGE_IDLE_FLAG which shifts enum pageflags and breaks vendor_boot KMI!
+# 3. OPLUS security/telemetry/debug vendor module debloater (matches OP-WILD)
+#    Prevents unsigned-kernel bootloops from oplus_security_guard* and removes
+#    ColorOS-only overhead for AOSP-like smoothness on HyperOS 4.1.
+CONFIG_DEBLOAT_VENDOR_MODULES="oplus_security_guard,oplus_secure_guard,oplus_secure_guard_new,oplus_secure_harden,oplus_security_keventupload,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,oplus_network_tuning,oplus_networks_tuning,coresight_tpda,coresight_tgu,coresight_trace_noc,coresight_cti,coresight_qmi,coresight_dummy,coresight_remote_etm,coresight_tpdm,coresight_uetm,coresight_stm,coresight_tmc_sec,f_fs_ipc_log,qcom_iommu_debug,qti_battery_debug,rdbg,stm_heartbeat,stm_p_ost,stm_core,stm_ftrace,stm_console,spmi_pmic_arb_debug"
+
+# 4. Memory & Reclamation (KMI-safe; keep DAMON/PAGE_IDLE_FLAG disabled)
 CONFIG_MEMCG=y
 CONFIG_CGROUP_FREEZER=y
 CONFIG_LRU_GEN=y
@@ -24,19 +27,22 @@ CONFIG_LRU_GEN_ENABLED=y
 CONFIG_CRYPTO_LZ4=y
 CONFIG_CRYPTO_ZSTD=y
 
-# 4. Network & Congestion Control (KMI-safe)
+# 5. Network & Congestion Control (KMI-safe; BBR available via sysctl, cubic default)
 CONFIG_TCP_CONG_ADVANCED=y
 CONFIG_TCP_CONG_BBR=y
-CONFIG_DEFAULT_BBR=y
-CONFIG_DEFAULT_TCP_CONG="bbr"
+CONFIG_DEFAULT_CUBIC=y
+CONFIG_DEFAULT_TCP_CONG="cubic"
 CONFIG_NET_SCH_FQ=y
 CONFIG_NETFILTER_XT_MATCH_CONNBYTES=y
 
-# 5. Filesystem & Compiler Optimization
+# 6. Filesystem & Compiler Optimization (OP-WILD parity)
 CONFIG_F2FS_FS=y
 CONFIG_F2FS_FS_COMPRESSION=y
 CONFIG_F2FS_FS_LZ4=y
 CONFIG_F2FS_FS_ZSTD=y
 CONFIG_TMPFS_XATTR=y
 CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y
+CONFIG_OPTIMIZE_INLINING=y
+CONFIG_FRAME_WARN=0
 CONFIG_LTO_CLANG_THIN=y

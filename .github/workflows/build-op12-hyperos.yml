@@ -11,6 +11,10 @@ on:
         description: 'Upstream ACK branch (when update_upstream is true)'
         type: string
         default: 'android14-6.1-lts'
+      enable_cmillet:
+        description: 'Build-in cmillet (set true ONLY if removing prebuilt millet_*.ko or upgrading 6.1.x)'
+        type: boolean
+        default: false
       enable_ksun:
         description: 'Integrate KernelSU-Next (optional)'
         type: boolean
@@ -60,6 +64,11 @@ jobs:
             https://git.codelinaro.org/clo/la/kernelplatform/prebuilts-master/clang/host/linux-x86.git \
             work/clang_prebuilt
 
+          echo "[*] Cloning Qualcomm/Android kernel build-tools (official pahole v123)..."
+          git clone --depth=1 -b ks-kernel.lnx.3.0.r1-rel \
+            https://git.codelinaro.org/clo/la/kernel/prebuilts/build-tools.git \
+            work/build_tools
+
           echo "[*] Cloning AnyKernel3..."
           git clone --depth=1 https://github.com/WildKernels/AnyKernel3.git work/AnyKernel3
 
@@ -69,10 +78,10 @@ jobs:
           set -euo pipefail
           ./scripts/update_upstream_6.1.sh "$PWD/work/kernel_platform/common" "${{ inputs.ack_branch }}"
 
-      - name: Apply Xiaomi HyperOS 4.1 kernel port (cmillet + perf_helper + KMI-safe configs)
+      - name: Apply Xiaomi HyperOS 4.1 kernel port (OPLUS debloat + perf_helper + optional cmillet)
         run: |
           set -euo pipefail
-          ./scripts/apply_xiaomi_port.sh "$PWD/work/kernel_platform/common"
+          ENABLE_CMILLET="${{ inputs.enable_cmillet }}" ./scripts/apply_xiaomi_port.sh "$PWD/work/kernel_platform/common"
 
       - name: Optional KernelSU-Next integration
         if: ${{ inputs.enable_ksun }}
@@ -88,16 +97,20 @@ jobs:
           if [[ ! -d "$CLANG_BIN" ]]; then
             CLANG_BIN="$(dirname "$(find "$PWD/work/clang_prebuilt" -maxdepth 3 -name clang -type f | head -n1)")"
           fi
-          export PATH="$CLANG_BIN:$PATH"
+          export PATH="$CLANG_BIN:$PWD/work/build_tools/linux-x86/bin:$PATH"
+          export PAHOLE="$PWD/work/build_tools/linux-x86/bin/pahole"
           export ARCH=arm64
           export SUBARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export CROSS_COMPILE=aarch64-linux-gnu-
+          export KBUILD_BUILD_USER="OnePlus"
+          export KBUILD_BUILD_HOST="ubuntu-build"
           unset LOCALVERSION
 
           cd work/kernel_platform/common
           rm -f localversion*
+          touch .scmversion
           sed -i 's/ -dirty//g' scripts/setlocalversion || true
           sed -i 's/scm_version="$(scm_version --short)"/scm_version=""/' scripts/setlocalversion || true
 
@@ -107,7 +120,10 @@ jobs:
           scripts/config --file out/.config -e LTO_CLANG -d LTO_CLANG_NONE -d LTO_CLANG_FULL -e LTO_CLANG_THIN
           make O=out olddefconfig
 
-          make -j"$(nproc)" O=out KCFLAGS="-Wno-error -pipe" Image
+          make -j"$(nproc)" O=out \
+            KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -Wno-error -pipe -O2" \
+            KCPPFLAGS="-DCONFIG_OPTIMIZE_INLINING" \
+            Image
 
           KVER="$(make -s O=out kernelrelease)"
           echo "KERNEL_RELEASE=${KVER}" >> "$GITHUB_ENV"

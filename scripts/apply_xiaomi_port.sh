@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply Xiaomi HyperOS 4.1 kernel ports (cmillet + perf_helper + KMI-safe configs)
+# Apply Xiaomi HyperOS 4.1 kernel ports (cmillet + perf_helper + OPLUS debloat + KMI-safe configs)
 # onto a OnePlus 12 (SM8650 / 6.1 GKI) kernel common tree.
 
 set -euo pipefail
@@ -7,6 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 KERNEL_DIR="${1:-}"
+ENABLE_CMILLET="${ENABLE_CMILLET:-false}"
 
 if [[ -z "${KERNEL_DIR}" || ! -f "${KERNEL_DIR}/Makefile" ]]; then
   echo "Usage: $0 <path-to-kernel-common-tree>" >&2
@@ -17,7 +18,18 @@ echo "[*] Target kernel tree: ${KERNEL_DIR}"
 echo "[*] Kernel version:"
 grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "${KERNEL_DIR}/Makefile"
 
-# 1. Install cmillet (HyperOS 4 Millet freezer monitor, 6.1-adapted)
+# 1. Apply OPLUS vendor module blacklisting patch (fixes oplus_security_guard bootloop & improves smoothness)
+DEBLOAT_PATCH="${ROOT_DIR}/patches/0001-vendor-modules-debloat-6.1.patch"
+if [[ -f "${DEBLOAT_PATCH}" ]]; then
+  if ! grep -q 'DEBLOAT_VENDOR_MODULES' "${KERNEL_DIR}/arch/arm64/Kconfig"; then
+    echo "[*] Applying OPLUS vendor module debloat patch..."
+    patch -p1 -d "${KERNEL_DIR}" < "${DEBLOAT_PATCH}"
+  else
+    echo "[*] OPLUS vendor module debloat patch already applied, skipping."
+  fi
+fi
+
+# 2. Install cmillet (HyperOS 4 Millet freezer monitor, 6.1-adapted)
 echo "[*] Installing drivers/millet (cmillet for Linux 6.1)..."
 rm -rf "${KERNEL_DIR}/drivers/millet"
 cp -r "${ROOT_DIR}/drivers/millet" "${KERNEL_DIR}/drivers/millet"
@@ -39,7 +51,7 @@ if ! grep -q 'CONFIG_MILLET' "${KERNEL_DIR}/drivers/Makefile"; then
   printf '\nobj-$(CONFIG_MILLET)\t\t+= millet/\n' >> "${KERNEL_DIR}/drivers/Makefile"
 fi
 
-# 2. Install Xiaomi perf_helper (Performance_BoostFramework / mimd / global_reclaim)
+# 3. Install Xiaomi perf_helper (Performance_BoostFramework / mimd / global_reclaim)
 echo "[*] Installing drivers/misc/perf_helper (Xiaomi HyperOS mimd)..."
 rm -rf "${KERNEL_DIR}/drivers/misc/perf_helper"
 cp -r "${ROOT_DIR}/drivers/perf_helper" "${KERNEL_DIR}/drivers/misc/perf_helper"
@@ -61,19 +73,18 @@ if ! grep -q 'CONFIG_PERF_HELPER' "${KERNEL_DIR}/drivers/misc/Makefile"; then
   printf '\nobj-$(CONFIG_PERF_HELPER)\t+= perf_helper/\n' >> "${KERNEL_DIR}/drivers/misc/Makefile"
 fi
 
-# 3. Merge HyperOS 4.1 KMI-safe defconfig fragment into gki_defconfig
+# 4. Merge HyperOS 4.1 KMI-safe defconfig fragment into gki_defconfig
 DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/gki_defconfig"
 FRAGMENT="${ROOT_DIR}/configs/hyperos_op12_6.1.fragment"
 
-echo "[*] Merging ${FRAGMENT} into ${DEFCONFIG}..."
-python3 - "${DEFCONFIG}" "${FRAGMENT}" << 'PY'
+echo "[*] Merging ${FRAGMENT} into ${DEFCONFIG} (ENABLE_CMILLET=${ENABLE_CMILLET})..."
+python3 - "${DEFCONFIG}" "${FRAGMENT}" "${ENABLE_CMILLET}" << 'PY'
 import re, sys
 
-defconfig_path, frag_path = sys.argv[1], sys.argv[2]
+defconfig_path, frag_path, enable_cmillet = sys.argv[1], sys.argv[2], sys.argv[3].lower() == 'true'
 base_lines = open(defconfig_path, 'r', encoding='utf-8').read().splitlines()
 frag_lines = open(frag_path, 'r', encoding='utf-8').read().splitlines()
 
-# Extract config keys controlled by fragment
 key_re = re.compile(r'^(?:#\s*)?(CONFIG_[A-Za-z0-9_]+)(?:=| is not set)')
 frag_keys = set()
 clean_frag = []
@@ -86,8 +97,17 @@ for line in frag_lines:
         frag_keys.add(m.group(1))
     clean_frag.append(s)
 
-# Safety guard: ensure CONFIG_BPF_STREAM_PARSER is never enabled (breaks OP12 6.1.141 bluetooth.ko CRC)
-frag_keys.add('CONFIG_BPF_STREAM_PARSER')
+if enable_cmillet:
+    clean_frag = [l for l in clean_frag if 'CONFIG_MILLET' not in l]
+    clean_frag.extend([
+        'CONFIG_MILLET=y',
+        'CONFIG_MILLET_NETLINK_PROTO=31',
+        'CONFIG_MILLET_PKG_NETFILTER=y',
+    ])
+    frag_keys.update({'CONFIG_MILLET', 'CONFIG_MILLET_NETLINK_PROTO', 'CONFIG_MILLET_PKG_NETFILTER'})
+
+# Safety guard: ensure CONFIG_BPF_STREAM_PARSER and CONFIG_PAGE_IDLE_FLAG are never enabled
+frag_keys.update({'CONFIG_BPF_STREAM_PARSER', 'CONFIG_PAGE_IDLE_FLAG'})
 
 filtered_base = []
 for line in base_lines:
