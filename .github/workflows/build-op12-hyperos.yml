@@ -1,0 +1,123 @@
+name: Build OnePlus 12 HyperOS 4.1 Kernel (6.1 GKI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_upstream:
+        description: 'Merge latest Google ACK android14-6.1-lts upstream updates'
+        type: boolean
+        default: true
+      ack_branch:
+        description: 'Upstream ACK branch (when update_upstream is true)'
+        type: string
+        default: 'android14-6.1-lts'
+      enable_ksun:
+        description: 'Integrate KernelSU-Next (optional)'
+        type: boolean
+        default: false
+      localversion:
+        description: 'Custom kernel LOCALVERSION suffix'
+        type: string
+        default: '-HyperOS4'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout builder repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git curl ca-certificates build-essential flex bison libssl-dev libelf-dev \
+            bc cpio dwarves lz4 python3 unzip zip rsync ccache
+
+      - name: Sync OnePlus 12 6.1.141 OSS kernel, Clang r487747c & AnyKernel3
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+
+          echo "[*] Cloning OnePlus 12 6.1.141 common kernel..."
+          git clone --depth=1 -b oneplus/sm8650_b_16.0.0_oneplus12 \
+            https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8650.git \
+            kernel_common
+
+          echo "[*] Cloning Qualcomm/Android Clang r487747c toolchain..."
+          git clone --depth=1 -b ks-kernel.lnx.3.0.r1-rel \
+            https://git.codelinaro.org/clo/la/kernelplatform/prebuilts-master/clang/host/linux-x86.git \
+            clang_prebuilt
+
+          echo "[*] Cloning AnyKernel3..."
+          git clone --depth=1 https://github.com/WildKernels/AnyKernel3.git AnyKernel3
+
+      - name: Update kernel upstream (android14-6.1-lts)
+        if: ${{ inputs.update_upstream }}
+        run: |
+          set -euo pipefail
+          ./scripts/update_upstream_6.1.sh "$PWD/work/kernel_common" "${{ inputs.ack_branch }}"
+
+      - name: Apply Xiaomi HyperOS 4.1 kernel port (cmillet + perf_helper + KMI-safe configs)
+        run: |
+          set -euo pipefail
+          ./scripts/apply_xiaomi_port.sh "$PWD/work/kernel_common"
+
+      - name: Optional KernelSU-Next integration
+        if: ${{ inputs.enable_ksun }}
+        run: |
+          set -euo pipefail
+          cd work/kernel_common
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
+
+      - name: Build OnePlus 12 HyperOS 4.1 Kernel Image
+        run: |
+          set -euo pipefail
+          CLANG_BIN="$PWD/work/clang_prebuilt/clang-r487747c/bin"
+          if [[ ! -d "$CLANG_BIN" ]]; then
+            CLANG_BIN="$(dirname "$(find "$PWD/work/clang_prebuilt" -maxdepth 3 -name clang -type f | head -n1)")"
+          fi
+          export PATH="$CLANG_BIN:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export LLVM=1
+          export LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export LOCALVERSION="${{ inputs.localversion }}"
+
+          cd work/kernel_common
+          rm -f localversion*
+          sed -i 's/ -dirty//g' scripts/setlocalversion || true
+
+          make O=out gki_defconfig
+          make -j"$(nproc)" O=out Image
+
+          KVER="$(make -s O=out kernelrelease)"
+          echo "KERNEL_RELEASE=${KVER}" >> "$GITHUB_ENV"
+          echo "[+] Built kernel: ${KVER}"
+          ls -lh out/arch/arm64/boot/Image
+
+      - name: Package AnyKernel3 flashable zip
+        run: |
+          set -euo pipefail
+          cp work/kernel_common/out/arch/arm64/boot/Image work/AnyKernel3/Image
+          cd work/AnyKernel3
+          rm -rf .git .github README.md
+          ZIP_NAME="AnyKernel3_OP12_HyperOS4_${KERNEL_RELEASE}_$(date -u +%Y%m%d).zip"
+          zip -r9 "$GITHUB_WORKSPACE/${ZIP_NAME}" . -x '*.git*'
+          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
+          ls -lh "$GITHUB_WORKSPACE/${ZIP_NAME}"
+
+      - name: Upload AnyKernel3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OP12-HyperOS4-Kernel-${{ env.KERNEL_RELEASE }}
+          path: ${{ env.ZIP_NAME }}
+          retention-days: 30

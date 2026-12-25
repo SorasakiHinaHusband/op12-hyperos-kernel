@@ -1,0 +1,45 @@
+# ==============================================================================
+# OnePlus 12 (SM8650 / 6.1 GKI) -> HyperOS 4.1 Kernel Optimization Fragment
+# All options here are verified GKI 6.1 KMI-safe (no core struct ABI breakage)
+# ==============================================================================
+
+# 1. Xiaomi HyperOS 4 Millet (Freezer / Tombstone monitor via Netlink 31)
+CONFIG_MILLET=y
+CONFIG_MILLET_NETLINK_PROTO=31
+CONFIG_MILLET_PKG_NETFILTER=y
+# CONFIG_MILLET_DEBUG is not set
+
+# 2. Xiaomi Performance BoostFramework & mimd (global_reclaim, memcg, kdamond)
+CONFIG_PERF_HELPER=y
+
+# 3. Memory & Reclamation (HyperOS mimd / DAMON / MGLRU / ZRAM)
+CONFIG_MEMCG=y
+CONFIG_CGROUP_FREEZER=y
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+CONFIG_DAMON=y
+CONFIG_DAMON_VADDR=y
+CONFIG_DAMON_PADDR=y
+CONFIG_DAMON_SYSFS=y
+CONFIG_DAMON_RECLAIM=y
+CONFIG_DAMON_LRU_SORT=y
+CONFIG_CRYPTO_LZ4=y
+CONFIG_CRYPTO_ZSTD=y
+
+# 4. Network & Congestion Control (KMI-safe; intentionally avoids CONFIG_BPF_STREAM_PARSER
+#    which is known to alter sk_filter_trim_cap CRC and break stock bluetooth.ko on 6.1.141)
+CONFIG_TCP_CONG_ADVANCED=y
+CONFIG_TCP_CONG_BBR=y
+CONFIG_DEFAULT_BBR=y
+CONFIG_DEFAULT_TCP_CONG="bbr"
+CONFIG_NET_SCH_FQ=y
+CONFIG_NETFILTER_XT_MATCH_CONNBYTES=y
+
+# 5. Filesystem & Compiler Optimization
+CONFIG_F2FS_FS=y
+CONFIG_F2FS_FS_COMPRESSION=y
+CONFIG_F2FS_FS_LZ4=y
+CONFIG_F2FS_FS_ZSTD=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_LTO_CLANG_THIN=y

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config PERF_HELPER
+	tristate "Xiaomi HyperOS Perf Helper (mimd / global_reclaim / memcg)"
+	depends on PROC_FS && SYSFS && MEMCG && ANDROID_VENDOR_HOOKS
+	default n
+	help
+	  Ported from Xiaomi 6.1 OSS kernel (Performance_BoostFramework).
+	  Provides /proc/global_reclaim, /proc/perflock_records,
+	  /proc/perflock_exception, /proc/mimdlog, /proc/kswapd_pid,
+	  /proc/kcompactd_pid, /proc/kdamond_cpuset, mimd sysfs nodes,
+	  and memcg reclaim_once/process_fg controls for HyperOS.
