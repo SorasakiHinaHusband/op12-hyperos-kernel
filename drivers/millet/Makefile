@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-ccflags-y += -I$(src)/include
+ccflags-y += -I$(srctree)/$(src)/include
 ccflags-y += -I$(srctree)/drivers/android
 
 obj-$(CONFIG_MILLET) += millet.o
