@@ -1072,6 +1072,10 @@ static void __exit perf_helper_exit(void)
 
 MODULE_LICENSE("GPL");
 
+#ifdef MODULE
 module_init(perf_helper_init);
 module_exit(perf_helper_exit);
+#else
+late_initcall(perf_helper_init);
+#endif
 //END Performance_BoostFramework

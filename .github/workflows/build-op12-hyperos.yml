@@ -16,9 +16,9 @@ on:
         type: boolean
         default: false
       localversion:
-        description: 'Custom kernel LOCALVERSION suffix'
+        description: 'Custom kernel LOCALVERSION suffix (must start with -android14 for OP12 6.1 vermagic)'
         type: string
-        default: '-HyperOS4'
+        default: '-android14-HyperOS4'
 
 permissions:
   contents: write
@@ -99,29 +99,56 @@ jobs:
           cd work/kernel_platform/common
           rm -f localversion*
           sed -i 's/ -dirty//g' scripts/setlocalversion || true
+          sed -i 's/scm_version="$(scm_version --short)"/scm_version=""/' scripts/setlocalversion || true
 
           make O=out gki_defconfig
-          make -j"$(nproc)" O=out Image
+          scripts/config --file out/.config --set-str LOCALVERSION "${{ inputs.localversion }}"
+          scripts/config --file out/.config -d LOCALVERSION_AUTO || true
+          scripts/config --file out/.config -e LTO_CLANG -d LTO_CLANG_NONE -d LTO_CLANG_FULL -e LTO_CLANG_THIN
+          make O=out olddefconfig
+
+          make -j"$(nproc)" O=out KCFLAGS="-Wno-error -pipe" Image
 
           KVER="$(make -s O=out kernelrelease)"
           echo "KERNEL_RELEASE=${KVER}" >> "$GITHUB_ENV"
           echo "[+] Built kernel: ${KVER}"
           ls -lh out/arch/arm64/boot/Image
 
-      - name: Package AnyKernel3 flashable zip
+      - name: Package AnyKernel3 zip & fastboot-testable boot.img
         run: |
           set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+
+          # 1. Build standard Android Boot Image v4 for zero-risk `fastboot boot` testing
+          python3 - work/kernel_platform/common/out/arch/arm64/boot/Image "$GITHUB_WORKSPACE/dist/OP12_HyperOS4_${KERNEL_RELEASE}_boot.img" << 'PY'
+          import struct, sys
+          kernel = open(sys.argv[1], "rb").read()
+          page_size = 4096
+          os_ver = ((14 << 14) << 11) | ((25 << 4) | 10)
+          hdr = struct.pack(
+              "<8sIIIIIIIII1536sI",
+              b"ANDROID!", len(kernel), 0, os_ver, 1584,
+              0, 0, 0, 0, 4, b"", 0
+          )
+          hdr_pad = hdr + b"\x00" * (page_size - len(hdr))
+          kpad = (page_size - (len(kernel) % page_size)) % page_size
+          with open(sys.argv[2], "wb") as f:
+              f.write(hdr_pad)
+              f.write(kernel)
+              f.write(b"\x00" * kpad)
+          PY
+
+          # 2. Package AnyKernel3 flashable zip
           cp work/kernel_platform/common/out/arch/arm64/boot/Image work/AnyKernel3/Image
           cd work/AnyKernel3
           rm -rf .git .github README.md
           ZIP_NAME="AnyKernel3_OP12_HyperOS4_${KERNEL_RELEASE}_$(date -u +%Y%m%d).zip"
-          zip -r9 "$GITHUB_WORKSPACE/${ZIP_NAME}" . -x '*.git*'
-          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
-          ls -lh "$GITHUB_WORKSPACE/${ZIP_NAME}"
+          zip -r9 "$GITHUB_WORKSPACE/dist/${ZIP_NAME}" . -x '*.git*'
+          ls -lh "$GITHUB_WORKSPACE/dist"
 
-      - name: Upload AnyKernel3 artifact
+      - name: Upload AnyKernel3 & boot.img artifacts
         uses: actions/upload-artifact@v4
         with:
           name: OP12-HyperOS4-Kernel-${{ env.KERNEL_RELEASE }}
-          path: ${{ env.ZIP_NAME }}
+          path: dist/
           retention-days: 30
