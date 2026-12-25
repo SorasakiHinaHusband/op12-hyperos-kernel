@@ -94,7 +94,7 @@ jobs:
           export LLVM=1
           export LLVM_IAS=1
           export CROSS_COMPILE=aarch64-linux-gnu-
-          export LOCALVERSION="${{ inputs.localversion }}"
+          unset LOCALVERSION
 
           cd work/kernel_platform/common
           rm -f localversion*

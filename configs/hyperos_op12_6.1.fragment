@@ -1,33 +1,30 @@
 # ==============================================================================
 # OnePlus 12 (SM8650 / 6.1 GKI) -> HyperOS 4.1 Kernel Optimization Fragment
-# All options here are verified GKI 6.1 KMI-safe (no core struct ABI breakage)
+# Strictly GKI 6.1 KMI-safe (verified against running OP12 6.1.141 /proc/config.gz)
 # ==============================================================================
 
-# 1. Xiaomi HyperOS 4 Millet (Freezer / Tombstone monitor via Netlink 31)
-CONFIG_MILLET=y
-CONFIG_MILLET_NETLINK_PROTO=31
-CONFIG_MILLET_PKG_NETFILTER=y
-# CONFIG_MILLET_DEBUG is not set
+# 1. Xiaomi HyperOS 4 Millet (cmillet source-level port)
+#    Disabled by default on 6.1.141 when stock Xiaomi Pad 7 millet_*.ko modules
+#    are already loaded in vendor/odm (avoids Netlink proto 31 conflict).
+#    Set CONFIG_MILLET=y if removing prebuilt millet_*.ko or upgrading 6.1.x.
+# CONFIG_MILLET is not set
 
-# 2. Xiaomi Performance BoostFramework & mimd (global_reclaim, memcg, kdamond)
+# 2. Xiaomi Performance BoostFramework & mimd (global_reclaim, memcg, kswapd/kcompactd)
 CONFIG_PERF_HELPER=y
 
-# 3. Memory & Reclamation (HyperOS mimd / DAMON / MGLRU / ZRAM)
+# 3. Memory & Reclamation (KMI-safe)
+#    NOTE: Do NOT enable CONFIG_DAMON_VADDR/PADDR on GKI 6.1 — they implicitly
+#    select CONFIG_PAGE_IDLE_FLAG which shifts enum pageflags and breaks vendor_boot KMI!
 CONFIG_MEMCG=y
 CONFIG_CGROUP_FREEZER=y
 CONFIG_LRU_GEN=y
 CONFIG_LRU_GEN_ENABLED=y
-CONFIG_DAMON=y
-CONFIG_DAMON_VADDR=y
-CONFIG_DAMON_PADDR=y
-CONFIG_DAMON_SYSFS=y
-CONFIG_DAMON_RECLAIM=y
-CONFIG_DAMON_LRU_SORT=y
+# CONFIG_DAMON is not set
+# CONFIG_PAGE_IDLE_FLAG is not set
 CONFIG_CRYPTO_LZ4=y
 CONFIG_CRYPTO_ZSTD=y
 
-# 4. Network & Congestion Control (KMI-safe; intentionally avoids CONFIG_BPF_STREAM_PARSER
-#    which is known to alter sk_filter_trim_cap CRC and break stock bluetooth.ko on 6.1.141)
+# 4. Network & Congestion Control (KMI-safe)
 CONFIG_TCP_CONG_ADVANCED=y
 CONFIG_TCP_CONG_BBR=y
 CONFIG_DEFAULT_BBR=y
