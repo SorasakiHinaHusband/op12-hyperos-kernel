@@ -155,8 +155,6 @@ runs:
         bindgen="$OP_BINDGEN"
         ds="$OP_DS"
         ntsync="$OP_NTSYNC"
-        sdp900ma="$OP_SDP900MA"
-        usbadb_gate="$OP_USBADB_GATE"
         blacklist_modules="$OP_BLACKLIST_MODULES"
         optimize='${{ inputs.optimize_level }}'
         mlgo='${{ inputs.mlgo }}'
@@ -309,18 +307,6 @@ runs:
           errors+=("Input 'ntsync' cannot be empty")
         elif [[ "$ntsync" != "true" && "$ntsync" != "false" ]]; then
           errors+=("Input 'ntsync' contains invalid characters. Allowed: 'true' or 'false'. Got: '$ntsync'")
-        fi
-
-        if [[ -z "$sdp900ma" ]]; then
-          errors+=("Input 'sdp900ma' cannot be empty")
-        elif [[ "$sdp900ma" != "true" && "$sdp900ma" != "false" ]]; then
-          errors+=("Input 'sdp900ma' contains invalid characters. Allowed: 'true' or 'false'. Got: '$sdp900ma'")
-        fi
-
-        if [[ -z "$usbadb_gate" ]]; then
-          errors+=("Input 'usbadb_gate' cannot be empty")
-        elif [[ "$usbadb_gate" != "true" && "$usbadb_gate" != "false" ]]; then
-          errors+=("Input 'usbadb_gate' contains invalid characters. Allowed: 'true' or 'false'. Got: '$usbadb_gate'")
         fi
         
         case "$optimize" in
@@ -516,7 +502,7 @@ runs:
           while [ $attempt -le $max_retries ]; do
             echo "Download attempt $attempt/$max_retries..."
             
-            if curl -L --fail --retry 3 --retry-delay 5 --connect-timeout 60 --max-time 600 -o "$TEMP_TAR" "$OP_ZYC_COMPILER"; then
+            if curl -L --fail --retry 3 --retry-delay 5 --connect-timeout 60 -o "$TEMP_TAR" "$OP_ZYC_COMPILER"; then
                 echo "Download successful."
                 download_success=true
                 break
@@ -684,11 +670,11 @@ runs:
         # Install bindgen via cargo (no full rustc needed)
         set -euo pipefail
         echo "::group::Install bindgen only (no rustc)"
-        curl --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 300 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
         source $HOME/.cargo/env
         
         # Install bindgen CLI only (~50-100MB total)
-        timeout 30m cargo install bindgen-cli --version 0.69.5
+        cargo install bindgen-cli --version 0.69.5
         
         BINDGEN=$(which bindgen)
         BINDGEN_BIN=$(dirname $BINDGEN)
@@ -847,9 +833,9 @@ runs:
               esac
               echo " Attempt $attempt/$max_attempts: High-speed fetch for $repo_name ($branch)"
               
-              if timeout 15m aria2c -x"$conn" -s"$conn" -j16 -k1M --retry-wait=2 --max-tries=5 -d "/dev/shm" -o "$archive_name" --allow-overwrite=true "${aria2_args[@]}" $aria_log_flags "$download_url"; then
+              if aria2c -x"$conn" -s"$conn" -j16 -k1M --retry-wait=2 --max-tries=5 -d "/dev/shm" -o "$archive_name" --allow-overwrite=true "${aria2_args[@]}" $aria_log_flags "$download_url"; then
                   mkdir -p "$repo_name"
-                  if timeout 10m tar -I "pigz -p $nproc -b 256" -x --record-size=1M -f "$shm_path" -C "$repo_name" --strip-components=1 --no-same-owner; then
+                  if tar -I "pigz -p $nproc -b 256" -x --record-size=1M -f "$shm_path" -C "$repo_name" --strip-components=1 --no-same-owner; then
                       echo "✅ Success: $repo_name synced"
                       rm -f "$shm_path"
                       return 0
@@ -884,7 +870,7 @@ runs:
             echo "🔄 Attempt $attempt/$max_attempts: cloning $url ($branch)${depth:+ [depth=$depth]}"
             
             # Clone with dynamic args
-            timeout 15m git clone "${clone_args[@]}" "$url" "$dir" && {
+            git clone "${clone_args[@]}" "$url" "$dir" && {
               echo "✅ Success"
               return 0
             }
@@ -1160,7 +1146,7 @@ runs:
 
         cd "$COMMON_KERNEL_FOLDER"
 
-        COMPAT_PY="${GITHUB_WORKSPACE}/action-source/scripts/kernel_fix_patches/apply_kernel_compat.py"
+        COMPAT_PY="${GITHUB_WORKSPACE}/scripts/kernel_fix_patches/apply_kernel_compat.py"
         # Outside the kernel tree so git clean / repo sync cannot wipe it.
         COMPAT_STATE="${RUNNER_TEMP}/susfs-compat-state-${ANDROID_VER}-${KERNEL_VER}.json"
 
@@ -1248,8 +1234,6 @@ runs:
 
         python3 "$COMPAT_PY" --stage 2 --root "$COMMON_KERNEL_FOLDER" --kmi "$KMI" --sublevel "$SUBLEVEL" --soc "$OP_SOC" --state "$COMPAT_STATE"
 
-        patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/hide_adb_jdwp_sockets.patch"
-
         echo "✅ SUSFS patches applied"
         
         echo "Add SUSFS Configuration Settings"
@@ -1270,7 +1254,6 @@ runs:
         CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
         CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
         CONFIG_KSU_SUSFS_SUS_MAP=y
-        CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
         CONFIG_KSU_SUSFS_SUS_SU=n
         EOF
         
@@ -1426,7 +1409,7 @@ runs:
             dest_path="$COMMON_KERNEL_FOLDER/kernel/module_overlay/modules/${module_name}.ko"
           fi
           
-          if [ -n "$dest_path" ]; then
+          if [ -z "$dest_path" ]; then
             cp -v -- "$file" "$dest_path"
           fi
           
@@ -1437,51 +1420,9 @@ runs:
           fi
         done
 
-        echo "CCACHE_EXTRAFILES=$copied_modules" >> "$GITHUB_ENV"
-
+        ccache --set-config=extra_files_to_hash="$copied_modules"
+        
         echo "✅ Other patches applied"
-        echo "::endgroup::"
-
-    - name: Add Faster SDP Charging support
-      if: ${{ env.OP_SDP900MA == 'true' }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        echo "::group::Add Faster SDP Charging support"
-        cd "$COMMON_KERNEL_FOLDER"
-        patch -p1 < "$KERNEL_PATCHES_FOLDER/oneplus/0001-misc-oplus-sdp-900ma.patch"
-        echo "✅ Faster SDP Charging support patch applied"
-        echo "::endgroup::"
-
-    - name: Add USB based ADB gating support
-      if: ${{ env.OP_USBADB_GATE == 'true' }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        echo "::group::Add USB based ADB gating support"
-        cd "$COMMON_KERNEL_FOLDER"
-
-        chmod +x "$KERNEL_PATCHES_FOLDER/common/usbadb-gate/patches/apply.sh"
-        "$KERNEL_PATCHES_FOLDER/common/usbadb-gate/patches/apply.sh" "$COMMON_KERNEL_FOLDER" "$KSUN_FOLDER"
-
-        cat >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" <<EOF
-        CONFIG_USBADB_GATE=y
-        EOF
-
-        case "$OP_BRANCH" in
-          wild/sm*)
-            printf 'CONFIG_USBADB_GATE_UDC_STATE="%s"\n' \
-                "/sys/class/udc/a600000.dwc3/state" \
-                >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
-          ;;
-          *)
-            printf 'CONFIG_USBADB_GATE_UDC_STATE="%s"\n' \
-                "/sys/class/udc/11200000.usb/state" \
-                >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
-          ;;
-        esac
-
-        echo "✅ USB based ADB gating support patch applied"
         echo "::endgroup::"
 
     - name: Apply Optimisation Patches
@@ -1756,17 +1697,6 @@ runs:
             patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_6_7_8.patch"
             ;;
         esac
-
-        echo "Keeping stock anon dev numbering"
-        patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/fix_anon_dev_order_$KERNEL_VER.patch"
-        # Only what Droidspaces adds moves: a filesystem stock already has keeps its number
-        defcfg="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
-        if grep -qx 'CONFIG_POSIX_MQUEUE=y' "$defcfg"; then
-          sed -i 's/FS_USERNS_MOUNT | FS_ANON_DEV_HIGH,/FS_USERNS_MOUNT,/' ipc/mqueue.c
-        fi
-        if grep -qx 'CONFIG_DEVTMPFS=y' "$defcfg"; then
-          sed -i '/^\t\.fs_flags = FS_ANON_DEV_HIGH,$/d' drivers/base/devtmpfs.c
-        fi
         
         echo "Patch to fix kernel panic caused by oplus_bsp_midas"
         patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/0001-Return-ghost-task-if-task-is-null-and-is-requested-b.patch"
@@ -1776,8 +1706,7 @@ runs:
         CONFIG_DEVTMPFS=y
         CONFIG_PID_NS=y
         CONFIG_POSIX_MQUEUE=y
-        CONFIG_IP_NF_TARGET_REJECT=y
-        CONFIG_IP6_NF_TARGET_REJECT=y
+        CONFIG_NETFILTER_XT_TARGET_REJECT=y
         CONFIG_NETFILTER_XT_TARGET_LOG=y
         CONFIG_NETFILTER_XT_MATCH_RECENT=y
         CONFIG_USER_NS=y
@@ -2148,7 +2077,7 @@ runs:
           
           ls -la "$DEBUG_ARTIFACTS_FOLDER"
         else
-          make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" -j"$(nproc --all)" O="$OUT" KCFLAGS="$KCFLAGS" KCPPFLAGS="$KCPPFLAGS" CONFIG_FAKE_DISABLE="$CONFIG_FAKE_DISABLE" Image modules 2>&1 | tee build.log
+          make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" -j"$(nproc --all)" O="$OUT" KCFLAGS="$KCFLAGS" KCPPFLAGS="$KCPPFLAGS" CONFIG_FAKE_DISABLE="$CONFIG_FAKE_DISABLE" Image 2>&1 | tee build.log
         fi
         
         BUILD_END=$(date +%s)
@@ -2384,10 +2313,6 @@ runs:
             f.write(b"\x00" * kpad)
         PY
         ls -lh "$ARTIFACTS_FOLDER/OP12_HyperOS4_boot.img"
-        if [ -f "$COMMON_KERNEL_FOLDER/out/drivers/misc/perf_helper/perf_helper.ko" ]; then
-          cp "$COMMON_KERNEL_FOLDER/out/drivers/misc/perf_helper/perf_helper.ko" "$ARTIFACTS_FOLDER/perf_helper.ko"
-          ls -lh "$ARTIFACTS_FOLDER/perf_helper.ko"
-        fi
         
         ZIP_SIZE=$(stat -c%s "$ARTIFACTS_FOLDER/$ZIP_NAME")
         ZIP_SHA256=$(sha256sum "$ARTIFACTS_FOLDER/$ZIP_NAME" | awk '{print $1}')
@@ -2446,8 +2371,6 @@ runs:
           echo "Unicode Fix: ${{ env.OP_UNICODE }}"
           echo "NTSync: ${{ env.OP_NTSYNC }}"
           echo "Droidspaces: ${{ env.OP_DS }}"
-          echo "Faster SDP Charging Support: ${{ env.OP_SDP900MA }}"
-          echo "USB based ADB gating support: ${{ env.OP_USBADB_GATE }}"
           echo ""
           echo "Image SHA256: ${{ steps.collect_stats.outputs.image_sha256 }}"
           echo "AnyKernel3 ZIP SHA256: ${{ steps.create_zip.outputs.zip_sha256 }}"
@@ -2515,8 +2438,6 @@ runs:
           echo "| **Unicode Fix** | ${{ env.OP_UNICODE }} |"
           echo "| **NTSync** | ${{ env.OP_NTSYNC }} |"
           echo "| **Droidspaces** | ${{ env.OP_DS }} |"
-          echo "| **Faster SDP Charging Support** | ${{ env.OP_SDP900MA }} |"
-          echo "| **USB based ADB gating support** | ${{ env.OP_USBADB_GATE }} |"
           
           echo ""
           echo "### 📊 Build Metrics"
@@ -2567,17 +2488,6 @@ runs:
         archive: false
         compression-level: 0
         retention-days: 30
-
-    - name: Upload Xiaomi perf_helper.ko Module
-      if: success() && steps.create_zip.conclusion == 'success'
-      uses: actions/upload-artifact@v7
-      with:
-        name: perf_helper.ko
-        path: ${{ env.ARTIFACTS_FOLDER }}/perf_helper.ko
-        archive: false
-        compression-level: 0
-        retention-days: 30
-        if-no-files-found: warn
 
     - name: Upload ccache log
       if: success() && inputs.debug == 'true' && steps.build_kernel_step.conclusion == 'success'

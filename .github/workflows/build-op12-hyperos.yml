@@ -14,8 +14,8 @@ on:
       ksu_type:
         description: 'KernelSU variant'
         type: choice
-        options: [KSUN, KSU]
-        default: KSUN
+        options: [KSU, KSUN]
+        default: KSU
       optimize_level:
         description: 'Compiler optimization level'
         type: choice

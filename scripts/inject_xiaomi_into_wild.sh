@@ -59,7 +59,7 @@ DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/gki_defconfig"
 {
   echo ""
   echo "# --- Xiaomi HyperOS 4.1 Port (injected on top of WildKernels OP12) ---"
-  echo "CONFIG_PERF_HELPER=m"
+  echo "CONFIG_PERF_HELPER=y"
   if [[ "${ENABLE_CMILLET}" == "true" ]]; then
     echo "CONFIG_MILLET=y"
     echo "CONFIG_MILLET_NETLINK_PROTO=31"
