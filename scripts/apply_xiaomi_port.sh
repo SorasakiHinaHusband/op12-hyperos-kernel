@@ -18,6 +18,15 @@ echo "[*] Target kernel tree: ${KERNEL_DIR}"
 echo "[*] Kernel version:"
 grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "${KERNEL_DIR}/Makefile"
 
+# 0. Remove GKI protected exports list so stock vendor_boot / vendor_dlkm / millet_*.ko
+#    modules (signed with OEM keys, not our build's ephemeral signing key) are not rejected
+#    by CONFIG_MODULE_SIG_PROTECT during early boot.
+echo "[*] Cleaning up android/abi_gki_protected_exports_*..."
+rm -f "${KERNEL_DIR}"/android/abi_gki_protected_exports_* || true
+if [[ -f "${KERNEL_DIR}/modules.bzl" ]]; then
+  sed -i.bak 's/protected_modules = \[.*\]/protected_modules = []/' "${KERNEL_DIR}/modules.bzl" && rm -f "${KERNEL_DIR}/modules.bzl.bak"
+fi
+
 # 1. Apply OPLUS vendor module blacklisting patch (fixes oplus_security_guard bootloop & improves smoothness)
 DEBLOAT_PATCH="${ROOT_DIR}/patches/0001-vendor-modules-debloat-6.1.patch"
 if [[ -f "${DEBLOAT_PATCH}" ]]; then
