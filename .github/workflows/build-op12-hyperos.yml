@@ -1,177 +1,67 @@
-name: Build OnePlus 12 HyperOS 4.1 Kernel (6.1 GKI)
+name: Build OnePlus 12 HyperOS 4.1 Kernel (WildKernels Base + Xiaomi Port)
+
+permissions:
+  contents: write
+  actions: write
 
 on:
   workflow_dispatch:
     inputs:
-      update_upstream:
-        description: 'Merge latest Google ACK android14-6.1-lts upstream updates'
+      enable_cmillet:
+        description: 'Build-in cmillet (set true ONLY if removing prebuilt millet_*.ko)'
+        type: boolean
+        default: false
+      ksu_type:
+        description: 'KernelSU variant'
+        type: choice
+        options: [KSUN, KSU]
+        default: KSUN
+      optimize_level:
+        description: 'Compiler optimization level'
+        type: choice
+        options: [O2, O3]
+        default: O2
+      mlgo:
+        description: 'Enable MLGO'
         type: boolean
         default: true
-      ack_branch:
-        description: 'Upstream ACK branch (when update_upstream is true)'
-        type: string
-        default: 'android14-6.1-lts'
-      enable_cmillet:
-        description: 'Build-in cmillet (set true ONLY if removing prebuilt millet_*.ko or upgrading 6.1.x)'
-        type: boolean
-        default: false
-      enable_ksun:
-        description: 'Integrate KernelSU-Next (optional)'
-        type: boolean
-        default: false
-      localversion:
-        description: 'Custom kernel LOCALVERSION suffix (must start with -android14 for OP12 6.1 vermagic)'
-        type: string
-        default: '-android14-HyperOS4'
-
-permissions:
-  contents: write
 
 jobs:
   build:
+    name: Build OP12 A16 6.1.141 (HyperOS 4.1)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-
+    timeout-minutes: 150
     steps:
-      - name: Checkout builder repository
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - name: Install build dependencies
         run: |
           set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*.list /etc/apt/sources.list.d/*azure*.list || true
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            git curl ca-certificates build-essential flex bison libssl-dev libelf-dev \
-            bc cpio dwarves lz4 python3 unzip zip rsync ccache
+            git curl ca-certificates build-essential clang lld flex bison \
+            libelf-dev libssl-dev libncurses-dev zlib1g-dev liblz4-tool \
+            libxml2-utils rsync unzip dwarves file python3 ccache jq bc dos2unix kmod libdw-dev elfutils pigz aria2 python3-requests
 
-      - name: Sync OnePlus 12 6.1.141 OSS kernel, vendor modules, Clang r487747c & AnyKernel3
+      - name: Load OP12 A16 6.1.141 config
+        id: load_cfg
         run: |
-          set -euo pipefail
+          echo "config_json=$(jq -c '.' configs/a16/OP12.json)" >> "$GITHUB_OUTPUT"
 
-          echo "[*] Cloning OnePlus 12 vendor modules & devicetrees (provides vendor/oplus symlinks)..."
-          git clone --depth=1 -b oneplus/sm8650_b_16.0.0_oneplus12 \
-            https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8650.git \
-            work
-
-          mkdir -p work/kernel_platform
-          echo "[*] Cloning OnePlus 12 6.1.141 common kernel..."
-          git clone --depth=1 -b oneplus/sm8650_b_16.0.0_oneplus12 \
-            https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8650.git \
-            work/kernel_platform/common
-
-          echo "[*] Cloning Qualcomm/Android Clang r487747c toolchain..."
-          git clone --depth=1 -b ks-kernel.lnx.3.0.r1-rel \
-            https://git.codelinaro.org/clo/la/kernelplatform/prebuilts-master/clang/host/linux-x86.git \
-            work/clang_prebuilt
-
-          echo "[*] Cloning Qualcomm/Android kernel build-tools (official pahole v123)..."
-          git clone --depth=1 -b ks-kernel.lnx.3.0.r1-rel \
-            https://git.codelinaro.org/clo/la/kernel/prebuilts/build-tools.git \
-            work/build_tools
-
-          echo "[*] Cloning AnyKernel3..."
-          git clone --depth=1 https://github.com/WildKernels/AnyKernel3.git work/AnyKernel3
-
-      - name: Update kernel upstream (android14-6.1-lts)
-        if: ${{ inputs.update_upstream }}
-        run: |
-          set -euo pipefail
-          ./scripts/update_upstream_6.1.sh "$PWD/work/kernel_platform/common" "${{ inputs.ack_branch }}"
-
-      - name: Apply Xiaomi HyperOS 4.1 kernel port (OPLUS debloat + perf_helper + optional cmillet)
-        run: |
-          set -euo pipefail
-          ENABLE_CMILLET="${{ inputs.enable_cmillet }}" ./scripts/apply_xiaomi_port.sh "$PWD/work/kernel_platform/common"
-
-      - name: Optional KernelSU-Next integration
-        if: ${{ inputs.enable_ksun }}
-        run: |
-          set -euo pipefail
-          cd work/kernel_platform/common
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
-
-      - name: Build OnePlus 12 HyperOS 4.1 Kernel Image
-        run: |
-          set -euo pipefail
-          CLANG_BIN="$PWD/work/clang_prebuilt/clang-r487747c/bin"
-          if [[ ! -d "$CLANG_BIN" ]]; then
-            CLANG_BIN="$(dirname "$(find "$PWD/work/clang_prebuilt" -maxdepth 3 -name clang -type f | head -n1)")"
-          fi
-          export PATH="$CLANG_BIN:$PWD/work/build_tools/linux-x86/bin:$PATH"
-          export PAHOLE="$PWD/work/build_tools/linux-x86/bin/pahole"
-          export ARCH=arm64
-          export SUBARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export KBUILD_BUILD_USER="OnePlus"
-          export KBUILD_BUILD_HOST="ubuntu-build"
-          unset LOCALVERSION
-
-          cd work/kernel_platform/common
-          rm -f localversion*
-          touch .scmversion
-          sed -i 's/ -dirty//g' scripts/setlocalversion || true
-          sed -i 's/scm_version="$(scm_version --short)"/scm_version=""/' scripts/setlocalversion || true
-
-          make O=out gki_defconfig
-          scripts/config --file out/.config --set-str LOCALVERSION "${{ inputs.localversion }}"
-          scripts/config --file out/.config -d LOCALVERSION_AUTO || true
-          scripts/config --file out/.config -e LTO_CLANG -d LTO_CLANG_NONE -d LTO_CLANG_FULL -e LTO_CLANG_THIN
-          make O=out olddefconfig
-
-          make -j"$(nproc)" O=out \
-            KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -Wno-error -pipe -O2" \
-            KCPPFLAGS="-DCONFIG_OPTIMIZE_INLINING" \
-            Image
-          make -j"$(nproc)" O=out \
-            KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -Wno-error -pipe -O2" \
-            KCPPFLAGS="-DCONFIG_OPTIMIZE_INLINING" \
-            M=drivers/misc/perf_helper modules || true
-
-          KVER="$(make -s O=out kernelrelease)"
-          echo "KERNEL_RELEASE=${KVER}" >> "$GITHUB_ENV"
-          echo "[+] Built kernel: ${KVER}"
-          ls -lh out/arch/arm64/boot/Image
-
-      - name: Package AnyKernel3 zip & fastboot-testable boot.img
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-
-          # 1. Build standard Android Boot Image v4 for zero-risk `fastboot boot` testing
-          python3 - work/kernel_platform/common/out/arch/arm64/boot/Image "$GITHUB_WORKSPACE/dist/OP12_HyperOS4_${KERNEL_RELEASE}_boot.img" << 'PY'
-          import struct, sys
-          kernel = open(sys.argv[1], "rb").read()
-          page_size = 4096
-          os_ver = ((14 << 14) << 11) | ((25 << 4) | 10)
-          hdr = struct.pack(
-              "<8sIIIIIIIII1536sI",
-              b"ANDROID!", len(kernel), 0, os_ver, 1584,
-              0, 0, 0, 0, 4, b"", 0
-          )
-          hdr_pad = hdr + b"\x00" * (page_size - len(hdr))
-          kpad = (page_size - (len(kernel) % page_size)) % page_size
-          with open(sys.argv[2], "wb") as f:
-              f.write(hdr_pad)
-              f.write(kernel)
-              f.write(b"\x00" * kpad)
-          PY
-
-          # 2. Package AnyKernel3 flashable zip + optional perf_helper.ko
-          cp work/kernel_platform/common/out/arch/arm64/boot/Image work/AnyKernel3/Image
-          if [[ -f work/kernel_platform/common/out/drivers/misc/perf_helper/perf_helper.ko ]]; then
-            cp work/kernel_platform/common/out/drivers/misc/perf_helper/perf_helper.ko "$GITHUB_WORKSPACE/dist/"
-          fi
-          cd work/AnyKernel3
-          rm -rf .git .github README.md
-          ZIP_NAME="AnyKernel3_OP12_HyperOS4_${KERNEL_RELEASE}_$(date -u +%Y%m%d).zip"
-          zip -r9 "$GITHUB_WORKSPACE/dist/${ZIP_NAME}" . -x '*.git*'
-          ls -lh "$GITHUB_WORKSPACE/dist"
-
-      - name: Upload AnyKernel3 & boot.img artifacts
-        uses: actions/upload-artifact@v4
+      - name: Build OP12 HyperOS 4.1 Kernel (WildKernels base + Xiaomi port)
+        uses: ./.github/actions/build-kernel
         with:
-          name: OP12-HyperOS4-Kernel-${{ env.KERNEL_RELEASE }}
-          path: dist/
-          retention-days: 30
+          op_config_json: ${{ steps.load_cfg.outputs.config_json }}
+          ksu_type: ${{ inputs.ksu_type }}
+          ksu_branch_or_hash: ''
+          susfs_commit_hash_or_branch: ''
+          optimize_level: ${{ inputs.optimize_level }}
+          mlgo: ${{ inputs.mlgo }}
+          clean: true
+          debug: false
+          enable_cmillet: ${{ inputs.enable_cmillet }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
