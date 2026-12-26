@@ -982,7 +982,9 @@ static int __init perf_helper_init(void)
 	struct proc_dir_entry *kcompactd_pid;
 	struct proc_dir_entry *perflock_exception_entry;
 	struct kobject *parent_kobj = NULL;
+#ifndef MODULE
 	struct kobject *mod_kobj = NULL;
+#endif
 
 	register_trace_android_vh_tune_scan_type(android_vh_tune_scan_type, NULL);
 	reclaim_task = kthread_create(g_recliam_func, NULL, "g_reclaim_thread");
@@ -1027,15 +1029,16 @@ static int __init perf_helper_init(void)
 	if(!kcompactd_pid)
 		printk(KERN_ERR "%s: create kcompactd_pid node failed\n", __func__);
 
-	if (THIS_MODULE) {
-		parent_kobj = &THIS_MODULE->mkobj.kobj;
-	} else {
-		mod_kobj = kset_find_obj(module_kset, "perf_helper");
-		parent_kobj = mod_kobj ? mod_kobj : kernel_kobj;
-	}
+#ifdef MODULE
+	parent_kobj = &THIS_MODULE->mkobj.kobj;
+	mimd_kobj = kobject_create_and_add("mimd", parent_kobj);
+#else
+	mod_kobj = kset_find_obj(module_kset, "perf_helper");
+	parent_kobj = mod_kobj ? mod_kobj : kernel_kobj;
 	mimd_kobj = kobject_create_and_add("mimd", parent_kobj);
 	if (mod_kobj)
 		kobject_put(mod_kobj);
+#endif
 	if (mimd_kobj) {
 		if (sysfs_create_group(mimd_kobj, &mimd_attr_group))
 			printk(KERN_ERR "%s create mimd sysfs nodes group failed\n", __func__);
@@ -1052,6 +1055,7 @@ static int __init perf_helper_init(void)
 
 static void __exit perf_helper_exit(void)
 {
+	unregister_trace_android_vh_tune_scan_type(android_vh_tune_scan_type, NULL);
 	remove_proc_entry("perflock_records", NULL);
 	remove_proc_entry("mimdlog", NULL);
 	remove_proc_entry("global_reclaim", NULL);

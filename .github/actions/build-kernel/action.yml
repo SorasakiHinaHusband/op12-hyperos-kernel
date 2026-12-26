@@ -2148,7 +2148,7 @@ runs:
           
           ls -la "$DEBUG_ARTIFACTS_FOLDER"
         else
-          make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" -j"$(nproc --all)" O="$OUT" KCFLAGS="$KCFLAGS" KCPPFLAGS="$KCPPFLAGS" CONFIG_FAKE_DISABLE="$CONFIG_FAKE_DISABLE" Image 2>&1 | tee build.log
+          make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" -j"$(nproc --all)" O="$OUT" KCFLAGS="$KCFLAGS" KCPPFLAGS="$KCPPFLAGS" CONFIG_FAKE_DISABLE="$CONFIG_FAKE_DISABLE" Image modules 2>&1 | tee build.log
         fi
         
         BUILD_END=$(date +%s)
@@ -2384,6 +2384,10 @@ runs:
             f.write(b"\x00" * kpad)
         PY
         ls -lh "$ARTIFACTS_FOLDER/OP12_HyperOS4_boot.img"
+        if [ -f "$COMMON_KERNEL_FOLDER/out/drivers/misc/perf_helper/perf_helper.ko" ]; then
+          cp "$COMMON_KERNEL_FOLDER/out/drivers/misc/perf_helper/perf_helper.ko" "$ARTIFACTS_FOLDER/perf_helper.ko"
+          ls -lh "$ARTIFACTS_FOLDER/perf_helper.ko"
+        fi
         
         ZIP_SIZE=$(stat -c%s "$ARTIFACTS_FOLDER/$ZIP_NAME")
         ZIP_SHA256=$(sha256sum "$ARTIFACTS_FOLDER/$ZIP_NAME" | awk '{print $1}')
@@ -2563,6 +2567,17 @@ runs:
         archive: false
         compression-level: 0
         retention-days: 30
+
+    - name: Upload Xiaomi perf_helper.ko Module
+      if: success() && steps.create_zip.conclusion == 'success'
+      uses: actions/upload-artifact@v7
+      with:
+        name: perf_helper.ko
+        path: ${{ env.ARTIFACTS_FOLDER }}/perf_helper.ko
+        archive: false
+        compression-level: 0
+        retention-days: 30
+        if-no-files-found: warn
 
     - name: Upload ccache log
       if: success() && inputs.debug == 'true' && steps.build_kernel_step.conclusion == 'success'
