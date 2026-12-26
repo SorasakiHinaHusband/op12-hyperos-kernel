@@ -124,6 +124,10 @@ jobs:
             KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -Wno-error -pipe -O2" \
             KCPPFLAGS="-DCONFIG_OPTIMIZE_INLINING" \
             Image
+          make -j"$(nproc)" O=out \
+            KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -Wno-error -pipe -O2" \
+            KCPPFLAGS="-DCONFIG_OPTIMIZE_INLINING" \
+            M=drivers/misc/perf_helper modules || true
 
           KVER="$(make -s O=out kernelrelease)"
           echo "KERNEL_RELEASE=${KVER}" >> "$GITHUB_ENV"
@@ -154,8 +158,11 @@ jobs:
               f.write(b"\x00" * kpad)
           PY
 
-          # 2. Package AnyKernel3 flashable zip
+          # 2. Package AnyKernel3 flashable zip + optional perf_helper.ko
           cp work/kernel_platform/common/out/arch/arm64/boot/Image work/AnyKernel3/Image
+          if [[ -f work/kernel_platform/common/out/drivers/misc/perf_helper/perf_helper.ko ]]; then
+            cp work/kernel_platform/common/out/drivers/misc/perf_helper/perf_helper.ko "$GITHUB_WORKSPACE/dist/"
+          fi
           cd work/AnyKernel3
           rm -rf .git .github README.md
           ZIP_NAME="AnyKernel3_OP12_HyperOS4_${KERNEL_RELEASE}_$(date -u +%Y%m%d).zip"

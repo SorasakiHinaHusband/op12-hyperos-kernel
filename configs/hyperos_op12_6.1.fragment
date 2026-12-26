@@ -10,7 +10,9 @@
 # CONFIG_MILLET is not set
 
 # 2. Xiaomi Performance BoostFramework & mimd (global_reclaim, memcg, kswapd/kcompactd)
-CONFIG_PERF_HELPER=y
+#    Built as loadable module (=m) so early boot stays 100% identical to OP-WILD
+#    and any runtime/CFI issues can be inspected live via dmesg instead of bootlooping.
+CONFIG_PERF_HELPER=m
 
 # 3. OPLUS security/telemetry/debug vendor module debloater (matches OP-WILD)
 #    Prevents unsigned-kernel bootloops from oplus_security_guard* and removes
@@ -27,8 +29,7 @@ CONFIG_LRU_GEN_ENABLED=y
 CONFIG_CRYPTO_LZ4=y
 CONFIG_CRYPTO_ZSTD=y
 
-# 5. Network & Congestion Control (KMI-safe; BBR available via sysctl, cubic default)
-CONFIG_TCP_CONG_ADVANCED=y
+# 5. Network & Congestion Control (KMI-safe; exact OP-WILD parity)
 CONFIG_TCP_CONG_BBR=y
 CONFIG_DEFAULT_CUBIC=y
 CONFIG_DEFAULT_TCP_CONG="cubic"
